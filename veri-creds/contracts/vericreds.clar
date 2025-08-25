@@ -322,3 +322,194 @@
         (map-set employee-credentials { employee: employee } { credential-count: (+ current-count u1) })
     )
 )
+
+;; Administrative Functions (Contract Owner Only)
+
+;; Pause/unpause the contract
+(define-public (set-contract-paused (paused bool))
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+        (var-set contract-paused paused)
+        (ok paused)
+    )
+)
+
+;; Update company status (activate/deactivate)
+(define-public (update-company-status
+        (company principal)
+        (is-active bool)
+    )
+    (let ((company-info (unwrap! (map-get? authorized-companies { company: company })
+            ERR-NOT-FOUND
+        )))
+        (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+        (map-set authorized-companies { company: company }
+            (merge company-info { is-active: is-active })
+        )
+        (ok is-active)
+    )
+)
+
+;; Update company monthly limit
+(define-public (update-company-limit
+        (company principal)
+        (new-limit uint)
+    )
+    (let ((company-info (unwrap! (map-get? authorized-companies { company: company })
+            ERR-NOT-FOUND
+        )))
+        (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+        (asserts! (> new-limit u0) ERR-INVALID-CREDENTIAL)
+        (map-set authorized-companies { company: company }
+            (merge company-info { monthly-limit: new-limit })
+        )
+        (ok new-limit)
+    )
+)
+
+;; Emergency revoke credential (admin only)
+(define-public (admin-revoke-credential
+        (token-id uint)
+        (reason (string-ascii 256))
+    )
+    (let ((credential-info (unwrap! (map-get? credential-data { token-id: token-id }) ERR-NOT-FOUND)))
+        (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+        (asserts! (not (get is-revoked credential-info)) ERR-ALREADY-EXISTS)
+
+        ;; Mark credential as revoked
+        (map-set credential-data { token-id: token-id }
+            (merge credential-info { is-revoked: true })
+        )
+
+        ;; Store revocation data
+        (map-set revocation-data { token-id: token-id } {
+            revoked-by: tx-sender,
+            revocation-date: stacks-block-height,
+            reason: reason,
+        })
+
+        (ok true)
+    )
+)
+
+;; Advanced Query Functions
+
+;; Get credentials by recipient with pagination
+(define-read-only (get-credentials-by-recipient
+        (recipient principal)
+        (limit uint)
+        (offset uint)
+    )
+    (let ((recipient-count (get-employee-credential-count recipient)))
+        {
+            total-count: recipient-count,
+            has-more: (> recipient-count (+ offset limit)),
+        }
+    )
+)
+
+;; Get company statistics
+(define-read-only (get-company-stats (company principal))
+    (match (map-get? authorized-companies { company: company })
+        company-info (ok {
+            company-name: (get company-name company-info),
+            registration-date: (get registration-date company-info),
+            is-active: (get is-active company-info),
+            monthly-limit: (get monthly-limit company-info),
+            used-this-month: (get used-this-month company-info),
+            remaining-this-month: (- (get monthly-limit company-info)
+                (get used-this-month company-info)
+            ),
+            last-reset: (get last-reset company-info),
+            days-until-reset: (- u4320 (- stacks-block-height (get last-reset company-info))),
+        })
+        ERR-NOT-FOUND
+    )
+)
+
+;; Check if credential exists and get basic info
+(define-read-only (credential-exists (token-id uint))
+    (is-some (map-get? credential-data { token-id: token-id }))
+)
+
+;; Get revocation information
+(define-read-only (get-revocation-info (token-id uint))
+    (map-get? revocation-data { token-id: token-id })
+)
+
+;; Batch verification of multiple credentials
+(define-read-only (batch-verify-credentials (token-ids (list 20 uint)))
+    (map is-credential-valid token-ids)
+)
+
+;; Get credentials issued by a company (count only for privacy)
+(define-read-only (get-company-issued-count (company principal))
+    (match (map-get? authorized-companies { company: company })
+        company-info (ok (get used-this-month company-info))
+        ERR-NOT-FOUND
+    )
+)
+
+;; Utility Functions
+
+;; Get contract version and info
+(define-read-only (get-contract-info)
+    {
+        version: "1.0.0",
+        name: "VeriCreds",
+        description: "Verifiable Professional Credentials Platform",
+        total-credentials: (var-get last-token-id),
+        contract-paused: (var-get contract-paused),
+        contract-owner: CONTRACT-OWNER,
+    }
+)
+
+;; Validate credential data before issuance (helper for frontend)
+(define-read-only (validate-credential-data
+        (credential-type (string-ascii 50))
+        (role-title (string-ascii 100))
+        (skills (list 10 (string-ascii 50)))
+        (metadata-uri (string-ascii 256))
+    )
+    (and
+        (> (len credential-type) u0)
+        (> (len role-title) u0)
+        (> (len metadata-uri) u0)
+        (<= (len skills) u10)
+    )
+)
+
+;; Get time until company limit reset
+(define-read-only (get-time-until-reset (company principal))
+    (match (map-get? authorized-companies { company: company })
+        company-info (let ((time-since-reset (- stacks-block-height (get last-reset company-info))))
+            (if (>= time-since-reset u4320)
+                u0 ;; Reset is due or overdue
+                (- u4320 time-since-reset) ;; Blocks until reset
+            )
+        )
+        u0
+    )
+)
+
+;; Check if principal is contract owner
+(define-read-only (is-contract-owner (principal principal))
+    (is-eq principal CONTRACT-OWNER)
+)
+
+;; Get credential summary for display
+(define-read-only (get-credential-summary (token-id uint))
+    (match (map-get? credential-data { token-id: token-id })
+        credential-info (ok {
+            token-id: token-id,
+            credential-type: (get credential-type credential-info),
+            role-title: (get role-title credential-info),
+            company-name: (get company-name credential-info),
+            issue-date: (get issue-date credential-info),
+            is-valid: (is-credential-valid token-id),
+            is-revoked: (get is-revoked credential-info),
+            recipient: (get recipient credential-info),
+        })
+        ERR-NOT-FOUND
+    )
+)

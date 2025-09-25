@@ -107,4 +107,139 @@ describe("VeriCreds Contract - Basic Tests", () => {
       expect(result).toBeBool(true);
     });
   });
+
+  describe("Credential Issuance", () => {
+    it("should issue credential successfully with valid data", () => {
+      const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
+      expect(result).toBeOk(Cl.uint(1));
+    });
+
+    it("should reject credential issuance from unauthorized company", () => {
+      const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Developer"),
+        Cl.list([Cl.stringAscii("Python")]),
+        Cl.stringAscii("https://example.com/metadata/2"),
+        Cl.none()
+      ], employee1);
+      expect(result).toBeErr(Cl.uint(401));
+    });
+
+    it("should reject credential with empty credential type", () => {
+      const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii(""),
+        Cl.stringAscii("Developer"),
+        Cl.list([Cl.stringAscii("Python")]),
+        Cl.stringAscii("https://example.com/metadata/3"),
+        Cl.none()
+      ], company1);
+      expect(result).toBeErr(Cl.uint(400));
+    });
+
+    it("should reject credential with empty role title", () => {
+      const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Engineer"),
+        Cl.stringAscii(""),
+        Cl.list([Cl.stringAscii("Java")]),
+        Cl.stringAscii("https://example.com/metadata/4"),
+        Cl.none()
+      ], company1);
+      expect(result).toBeErr(Cl.uint(400));
+    });
+
+    it("should update token counter after successful issuance", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-last-token-id", [], deployer);
+      expect(result).toBeOk(Cl.uint(1));
+    });
+
+    it("should store credential data correctly", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-credential-info", [Cl.uint(1)], deployer);
+      expect(result).toBeSome(Cl.tuple({
+        issuer: Cl.principal(company1),
+        recipient: Cl.principal(employee1),
+        "credential-type": Cl.stringAscii("Software Engineer"),
+        "role-title": Cl.stringAscii("Senior Full Stack Developer"),
+        "company-name": Cl.stringAscii("TechCorp Inc"),
+        "issue-date": Cl.uint(simnet.blockHeight),
+        "expiry-date": Cl.none(),
+        skills: Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        "metadata-uri": Cl.stringAscii("https://example.com/metadata/1"),
+        "is-revoked": Cl.bool(false)
+      }));
+    });
+  });
+
+  describe("NFT Properties", () => {
+    it("should return correct owner for credential", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-owner", [Cl.uint(1)], deployer);
+      expect(result).toBeOk(Cl.some(Cl.principal(employee1)));
+    });
+
+    it("should return correct token URI", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-token-uri", [Cl.uint(1)], deployer);
+      expect(result).toBeOk(Cl.some(Cl.stringAscii("https://example.com/metadata/1")));
+    });
+
+    it("should reject transfer attempts", () => {
+      const { result } = simnet.callPublicFn("vericreds", "transfer", [
+        Cl.uint(1),
+        Cl.principal(employee1),
+        Cl.principal(accounts.get("wallet_3")!)
+      ], employee1);
+      expect(result).toBeErr(Cl.uint(401));
+    });
+  });
+
+  describe("Credential Verification", () => {
+    it("should validate issued credential as valid", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "is-credential-valid", [Cl.uint(1)], deployer);
+      expect(result).toBeBool(true);
+    });
+
+    it("should confirm credential exists", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "credential-exists", [Cl.uint(1)], deployer);
+      expect(result).toBeBool(true);
+    });
+
+    it("should return false for non-existent credential", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "credential-exists", [Cl.uint(999)], deployer);
+      expect(result).toBeBool(false);
+    });
+
+    it("should return correct credential summary", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-credential-summary", [Cl.uint(1)], deployer);
+      expect(result).toBeOk(Cl.tuple({
+        "token-id": Cl.uint(1),
+        "credential-type": Cl.stringAscii("Software Engineer"),
+        "role-title": Cl.stringAscii("Senior Full Stack Developer"),
+        "company-name": Cl.stringAscii("TechCorp Inc"),
+        "issue-date": Cl.uint(simnet.blockHeight),
+        "is-valid": Cl.bool(true),
+        "is-revoked": Cl.bool(false),
+        recipient: Cl.principal(employee1)
+      }));
+    });
+  });
+
+  describe("Employee Credential Tracking", () => {
+    it("should track employee credential count", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-employee-credential-count", [Cl.principal(employee1)], deployer);
+      expect(result).toBeUint(1);
+    });
+
+    it("should return zero for employee with no credentials", () => {
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-employee-credential-count", [Cl.principal(accounts.get("wallet_3")!)], deployer);
+      expect(result).toBeUint(0);
+    });
+  });
 });

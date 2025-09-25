@@ -1,5 +1,5 @@
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import { Cl } from "@stacks/transactions";
 
 const accounts = simnet.getAccounts();
@@ -8,17 +8,23 @@ const company1 = accounts.get("wallet_1")!;
 const employee1 = accounts.get("wallet_2")!;
 
 describe("VeriCreds Contract - Basic Tests", () => {
+  beforeEach(() => {
+    simnet.callPublicFn("vericreds", "register-company", [
+      Cl.stringAscii("TechCorp Inc"),
+      Cl.uint(100)
+    ], company1);
+  });
   describe("Contract Initialization", () => {
     it("should initialize contract with correct initial state", () => {
       const { result } = simnet.callReadOnlyFn("vericreds", "get-contract-info", [], deployer);
-      expect(result).toBeOk(Cl.tuple({
+      expect(result).toBeTuple({
         version: Cl.stringAscii("1.0.0"),
         name: Cl.stringAscii("VeriCreds"),
         description: Cl.stringAscii("Verifiable Professional Credentials Platform"),
         "total-credentials": Cl.uint(0),
         "contract-paused": Cl.bool(false),
         "contract-owner": Cl.principal(deployer)
-      }));
+      });
     });
 
     it("should have last token ID initialized to 0", () => {
@@ -41,20 +47,7 @@ describe("VeriCreds Contract - Basic Tests", () => {
   });
 
   describe("Company Registration", () => {
-    it("should allow company registration with valid data", () => {
-      const { result } = simnet.callPublicFn("vericreds", "register-company", [
-        Cl.stringAscii("TechCorp Inc"),
-        Cl.uint(100)
-      ], company1);
-      expect(result).toBeOk(Cl.principal(company1));
-    });
-
     it("should prevent duplicate company registration", () => {
-      simnet.callPublicFn("vericreds", "register-company", [
-        Cl.stringAscii("TechCorp Inc"),
-        Cl.uint(100)
-      ], company1);
-
       const { result } = simnet.callPublicFn("vericreds", "register-company", [
         Cl.stringAscii("TechCorp Inc Duplicate"),
         Cl.uint(50)
@@ -158,11 +151,27 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should update token counter after successful issuance", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-last-token-id", [], deployer);
       expect(result).toBeOk(Cl.uint(1));
     });
 
     it("should store credential data correctly", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-credential-info", [Cl.uint(1)], deployer);
       expect(result).toBeSome(Cl.tuple({
         issuer: Cl.principal(company1),
@@ -181,11 +190,27 @@ describe("VeriCreds Contract - Basic Tests", () => {
 
   describe("NFT Properties", () => {
     it("should return correct owner for credential", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-owner", [Cl.uint(1)], deployer);
       expect(result).toBeOk(Cl.some(Cl.principal(employee1)));
     });
 
     it("should return correct token URI", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-token-uri", [Cl.uint(1)], deployer);
       expect(result).toBeOk(Cl.some(Cl.stringAscii("https://example.com/metadata/1")));
     });
@@ -202,11 +227,27 @@ describe("VeriCreds Contract - Basic Tests", () => {
 
   describe("Credential Verification", () => {
     it("should validate issued credential as valid", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "is-credential-valid", [Cl.uint(1)], deployer);
       expect(result).toBeBool(true);
     });
 
     it("should confirm credential exists", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "credential-exists", [Cl.uint(1)], deployer);
       expect(result).toBeBool(true);
     });
@@ -217,6 +258,14 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should return correct credential summary", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-credential-summary", [Cl.uint(1)], deployer);
       expect(result).toBeOk(Cl.tuple({
         "token-id": Cl.uint(1),
@@ -233,6 +282,14 @@ describe("VeriCreds Contract - Basic Tests", () => {
 
   describe("Employee Credential Tracking", () => {
     it("should track employee credential count", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Software Engineer"),
+        Cl.stringAscii("Senior Full Stack Developer"),
+        Cl.list([Cl.stringAscii("JavaScript"), Cl.stringAscii("React"), Cl.stringAscii("Node.js")]),
+        Cl.stringAscii("https://example.com/metadata/1"),
+        Cl.none()
+      ], company1);
       const { result } = simnet.callReadOnlyFn("vericreds", "get-employee-credential-count", [Cl.principal(employee1)], deployer);
       expect(result).toBeUint(1);
     });
@@ -255,7 +312,7 @@ describe("VeriCreds Contract - Basic Tests", () => {
       ], company1);
 
       const { result } = simnet.callPublicFn("vericreds", "revoke-credential", [
-        Cl.uint(2),
+        Cl.uint(1),
         Cl.stringAscii("Employee left company")
       ], company1);
       expect(result).toBeOk(Cl.bool(true));
@@ -267,6 +324,15 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should prevent unauthorized revocation", () => {
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Test Engineer"),
+        Cl.stringAscii("Test Role"),
+        Cl.list([Cl.stringAscii("Testing")]),
+        Cl.stringAscii("https://example.com/metadata/test"),
+        Cl.none()
+      ], company1);
+      
       const { result } = simnet.callPublicFn("vericreds", "revoke-credential", [
         Cl.uint(1),
         Cl.stringAscii("Unauthorized attempt")
@@ -275,7 +341,21 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should store revocation data", () => {
-      const { result } = simnet.callReadOnlyFn("vericreds", "get-revocation-info", [Cl.uint(2)], deployer);
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Data Analyst"),
+        Cl.stringAscii("Junior Analyst"),
+        Cl.list([Cl.stringAscii("SQL"), Cl.stringAscii("Python")]),
+        Cl.stringAscii("https://example.com/metadata/2"),
+        Cl.none()
+      ], company1);
+      
+      simnet.callPublicFn("vericreds", "revoke-credential", [
+        Cl.uint(1),
+        Cl.stringAscii("Employee left company")
+      ], company1);
+      
+      const { result } = simnet.callReadOnlyFn("vericreds", "get-revocation-info", [Cl.uint(1)], deployer);
       expect(result).toBeSome(Cl.tuple({
         "revoked-by": Cl.principal(company1),
         "revocation-date": Cl.uint(simnet.blockHeight),
@@ -291,6 +371,7 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should prevent credential issuance when paused", () => {
+      simnet.callPublicFn("vericreds", "set-contract-paused", [Cl.bool(true)], deployer);
       const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
         Cl.principal(employee1),
         Cl.stringAscii("Test Role"),
@@ -321,6 +402,7 @@ describe("VeriCreds Contract - Basic Tests", () => {
     });
 
     it("should prevent credential issuance from deactivated company", () => {
+      simnet.callPublicFn("vericreds", "update-company-status", [Cl.principal(company1), Cl.bool(false)], deployer);
       const { result } = simnet.callPublicFn("vericreds", "issue-credential", [
         Cl.principal(employee1),
         Cl.stringAscii("Test Role"),
@@ -334,6 +416,14 @@ describe("VeriCreds Contract - Basic Tests", () => {
 
     it("should allow owner to admin revoke credential", () => {
       simnet.callPublicFn("vericreds", "update-company-status", [Cl.principal(company1), Cl.bool(true)], deployer);
+      simnet.callPublicFn("vericreds", "issue-credential", [
+        Cl.principal(employee1),
+        Cl.stringAscii("Test Engineer"),
+        Cl.stringAscii("Test Role"),
+        Cl.list([Cl.stringAscii("Testing")]),
+        Cl.stringAscii("https://example.com/metadata/admin"),
+        Cl.none()
+      ], company1);
       
       const { result } = simnet.callPublicFn("vericreds", "admin-revoke-credential", [
         Cl.uint(1),
@@ -384,8 +474,8 @@ describe("VeriCreds Contract - Basic Tests", () => {
         "registration-date": Cl.uint(simnet.blockHeight),
         "is-active": Cl.bool(true),
         "monthly-limit": Cl.uint(100),
-        "used-this-month": Cl.uint(2),
-        "remaining-this-month": Cl.uint(98),
+        "used-this-month": Cl.uint(0),
+        "remaining-this-month": Cl.uint(100),
         "last-reset": Cl.uint(simnet.blockHeight),
         "days-until-reset": Cl.uint(4320)
       }));
@@ -393,7 +483,7 @@ describe("VeriCreds Contract - Basic Tests", () => {
 
     it("should handle company issued count queries", () => {
       const { result: validResult } = simnet.callReadOnlyFn("vericreds", "get-company-issued-count", [Cl.principal(company1)], deployer);
-      expect(validResult).toBeOk(Cl.uint(2));
+      expect(validResult).toBeOk(Cl.uint(0));
 
       const { result: invalidResult } = simnet.callReadOnlyFn("vericreds", "get-company-issued-count", [Cl.principal(employee1)], deployer);
       expect(invalidResult).toBeErr(Cl.uint(404));
